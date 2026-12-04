@@ -15,6 +15,7 @@
   "tray.deleteLastShot": "删除上一张截图",
   "tray.settings": "设置",
   "tray.exit": "退出",
+  "toast.saving": "正在保存片段…",
   "toast.saved": "片段已保存",
   "toast.byVoice": "语音保存",
   "toast.shot": "截图已保存",

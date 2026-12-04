@@ -95,6 +95,26 @@ public sealed class SaveToast : NativeWindow, IDisposable
         return true;
     }
 
+    /// <summary>
+    /// Changes the words of the card while it shows ("Saving clip" to "Clip saved"): no new slide in, and it holds again
+    /// from now. Shows it afresh when it is already gone.
+    /// </summary>
+    public bool Change(string title, string subtitle, bool rtl, ToastIcon icon = ToastIcon.Saved)
+    {
+        double t = (DateTime.UtcNow - _shownAt).TotalSeconds;
+        if (_image == null || t >= Total || !_timer.Enabled || TestPosition != null)
+            return Show(title, subtitle, rtl, icon);
+        Engine.ObsLog.Info("toast: " + (subtitle.Length > 0 ? $"{title} | {subtitle}" : title));
+        int right = _pos.X + _image.Width;
+        _image.Dispose();
+        _image = Paint(title, subtitle, rtl, _scale, icon);
+        _pos = new Point(right - _image.Width, _pos.Y);
+        if (t > FadeIn)
+            _shownAt = DateTime.UtcNow.AddSeconds(-FadeIn);
+        Animate();
+        return true;
+    }
+
     void Animate()
     {
         double t = (DateTime.UtcNow - _shownAt).TotalSeconds;

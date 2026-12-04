@@ -15,6 +15,7 @@
   "tray.deleteLastShot": "حذف آخر لقطة شاشة",
   "tray.settings": "الإعدادات",
   "tray.exit": "خروج",
+  "toast.saving": "جارٍ حفظ المقطع…",
   "toast.saved": "تم حفظ المقطع",
   "toast.byVoice": "بالأمر الصوتي",
   "toast.shot": "تم حفظ لقطة الشاشة",

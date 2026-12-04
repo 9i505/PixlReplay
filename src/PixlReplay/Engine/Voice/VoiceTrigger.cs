@@ -206,6 +206,7 @@ public sealed class VoiceTrigger : IDisposable
         var resampler = new Resampler48To16();
         var segmenter = new VoiceSegmenter();
         bool headSet = false;
+        int earlyChunks = VoiceSegmenter.MaxSpeechChunks;
         VadState? vad = null;
         var pending = new List<float>();
         var chunk = new float[VoiceSegmenter.Chunk]; // filled for each chunk (the segmenter keeps its own copies)
@@ -244,6 +245,7 @@ public sealed class VoiceTrigger : IDisposable
                     {
                         // Listening checks the start of what is said, as long as the longest recorded phrase.
                         segmenter.HeadChunks = HeadChunks(models);
+                        earlyChunks = EarlyChunks(models);
                         headSet = true;
                     }
                     pending.AddRange(resampler.Process(block));
@@ -254,6 +256,8 @@ public sealed class VoiceTrigger : IDisposable
                         Interlocked.Increment(ref _chunks);
                         foreach (var segment in segmenter.Push(chunk, models.SpeechProbability(vad, chunk)))
                             Handle(models, segment, generation);
+                        foreach (var segment in segmenter.Growing(earlyChunks, 3))
+                            Handle(models, segment, generation, early: true);
                     }
                     pending.RemoveRange(0, used);
                 }
@@ -272,7 +276,8 @@ public sealed class VoiceTrigger : IDisposable
         return _models;
     }
 
-    void Handle(SpeechModels models, float[] segment, int generation)
+    /// <param name="early">A start still being said: it only ever saves (no test scores, no enrolling, nothing logged unless heard).</param>
+    void Handle(SpeechModels models, float[] segment, int generation, bool early = false)
     {
         string mode;
         lock (_gate)
@@ -280,6 +285,8 @@ public sealed class VoiceTrigger : IDisposable
             if (generation != _generation)
                 return;
             mode = _mode;
+            if (early && (mode != "idle" || !_enabled))
+                return;
         }
 
         if (mode == "enrolling")
@@ -361,6 +368,8 @@ public sealed class VoiceTrigger : IDisposable
                 return;
             double clipThreshold = Threshold(clipPhrase), shotThreshold = Threshold(shotPhrase);
             var heard = VoiceRouting.Pick(clipScore, clipThreshold, shotScore, shotThreshold);
+            if (early && (heard is not { } soon || !VoiceRouting.Ready(_lastTrigger[soon], DateTime.UtcNow)))
+                return;
             // What the test shows: the phrase this came closest to; a match stays shown for a moment.
             bool shotCloser = shotScore is { } s && (clipScore is not { } c || s / shotThreshold < c / clipThreshold);
             double score = (shotCloser ? shotScore : clipScore)!.Value, threshold = shotCloser ? shotThreshold : clipThreshold;
@@ -388,6 +397,14 @@ public sealed class VoiceTrigger : IDisposable
     }
 
     static VoiceAction Other(VoiceAction action) => action == VoiceAction.Shot ? VoiceAction.Clip : VoiceAction.Shot;
+
+    /// <summary>From how long a start is checked while it grows: most of the shortest recorded phrase (none yet: never).</summary>
+    int EarlyChunks(SpeechModels models)
+    {
+        double clip = PhraseFor(models, VoiceAction.Clip)?.Seconds ?? 0, shot = PhraseFor(models, VoiceAction.Shot)?.Seconds ?? 0;
+        double shortest = clip > 0 && shot > 0 ? Math.Min(clip, shot) : Math.Max(clip, shot);
+        return shortest > 0 ? VoiceSegmenter.EarlyFor(shortest) : int.MaxValue;
+    }
 
     /// <summary>How much of what is said listening checks: as long as the longest recorded phrase (none yet: the most).</summary>
     int HeadChunks(SpeechModels models)

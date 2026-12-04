@@ -344,6 +344,37 @@ public sealed class ReplayRing : IDisposable
     internal long Capacity => _capacity;
 }
 
+/// <summary>
+/// Work done in Windows' background mode (low CPU, drive and memory priority) on the thread it runs on, then back to
+/// normal: writing a clip never takes the drive or the CPU from the game while it plays.
+/// </summary>
+internal static class Background
+{
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+    static extern bool SetThreadPriority(IntPtr thread, int priority);
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+    static extern IntPtr GetCurrentThread();
+
+    const int Begin = 0x00010000, End = 0x00020000; // THREAD_MODE_BACKGROUND_BEGIN / _END
+
+    public static T Run<T>(Func<T> work)
+    {
+        bool lowered = SetThreadPriority(GetCurrentThread(), Begin);
+        try
+        {
+            return work();
+        }
+        finally
+        {
+            if (lowered)
+                SetThreadPriority(GetCurrentThread(), End);
+        }
+    }
+
+    public static void Run(Action work) => Run<int>(() => { work(); return 0; });
+}
+
 /// <summary>A packet in a ring: its stamps, logical place and size.</summary>
 internal readonly record struct RingEntry(RingPacket Packet, long Pos, int Size);
 
@@ -365,7 +396,8 @@ public sealed class RingSlice
     /// <summary>
     /// Each packet with its bytes, in order, read in runs of contiguous packets (one read per few MB). Throws
     /// <see cref="RingOvertakenException"/> when the ring wrapped over a run (checked before and after each read: what
-    /// was read is the packets' own bytes). Each run has a buffer of its own: what was handed out stays valid.
+    /// was read is the packets' own bytes). Each run has a buffer of its own: what was handed out stays valid. The next
+    /// run is read while this one is being written, so the drive never waits on the writing (a long clip saves faster).
     /// </summary>
     public IEnumerable<(RingPacket Packet, ReadOnlyMemory<byte> Data)> ReadAll()
     {
@@ -373,16 +405,26 @@ public sealed class RingSlice
             yield break;
         var last = _entries[^1];
         _ring.WaitWritten(last.Pos + last.Size);
-        foreach (var (from, to, pos, bytes) in ReplayRing.Runs(_entries, _ring.Capacity))
+        var runs = ReplayRing.Runs(_entries, _ring.Capacity).ToList();
+        Task<byte[]>? next = runs.Count > 0 ? ReadRun(runs[0].Pos, runs[0].Bytes) : null;
+        for (int r = 0; r < runs.Count; r++)
         {
-            if (!_ring.Intact(pos))
-                throw new RingOvertakenException();
-            var buffer = new byte[bytes];
-            _ring.ReadAt(pos, buffer);
-            if (!_ring.Intact(pos))
-                throw new RingOvertakenException();
+            var (from, to, pos, _) = runs[r];
+            byte[] buffer = next!.GetAwaiter().GetResult();
+            next = r + 1 < runs.Count ? ReadRun(runs[r + 1].Pos, runs[r + 1].Bytes) : null;
             for (int i = from; i < to; i++)
                 yield return (_entries[i].Packet, buffer.AsMemory((int)(_entries[i].Pos - pos), _entries[i].Size));
         }
     }
+
+    Task<byte[]> ReadRun(long pos, int bytes) => Task.Run(() => Background.Run(() =>
+    {
+        if (!_ring.Intact(pos))
+            throw new RingOvertakenException();
+        var buffer = new byte[bytes];
+        _ring.ReadAt(pos, buffer);
+        if (!_ring.Intact(pos))
+            throw new RingOvertakenException();
+        return buffer;
+    }));
 }

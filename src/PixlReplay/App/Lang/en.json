@@ -15,6 +15,7 @@
   "tray.deleteLastShot": "Delete last screenshot",
   "tray.settings": "Settings",
   "tray.exit": "Exit",
+  "toast.saving": "Saving clip…",
   "toast.saved": "Clip saved",
   "toast.byVoice": "by voice",
   "toast.shot": "Screenshot saved",

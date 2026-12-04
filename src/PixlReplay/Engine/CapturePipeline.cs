@@ -1183,9 +1183,11 @@ public sealed partial class CapturePipeline : IDisposable
         lock (_outputsGate)
         {
             IntPtr[] running = [.. new[] { _replay, _quick }.Where(o => o != IntPtr.Zero && Obs.obs_output_active(o))];
-            foreach (IntPtr output in running)
+            // A replay on the disk only forgets what it holds (no stop: no stutter); one in RAM is stopped and started.
+            IntPtr[] restart = [.. running.Where(o => !Replay.DiskReplayOutput.Forget(o))];
+            foreach (IntPtr output in restart)
                 Obs.obs_output_force_stop(output);
-            foreach (IntPtr output in running)
+            foreach (IntPtr output in restart)
             {
                 WaitInactive(output, 1000);
                 if (!Obs.obs_output_start(output))
@@ -1194,7 +1196,7 @@ public sealed partial class CapturePipeline : IDisposable
             if (running.Length > 0)
             {
                 _bufferStartedUtc = DateTime.UtcNow;
-                ObsLog.Info("replay: started fresh after the save");
+                ObsLog.Info(restart.Length == 0 ? "replay: started fresh after the save (emptied, still running)" : "replay: started fresh after the save");
             }
         }
     }
@@ -1208,6 +1210,8 @@ public sealed partial class CapturePipeline : IDisposable
     /// <summary>A replay buffer emptied: stopped at once (what it held is dropped) and started again.</summary>
     internal static void Restart(IntPtr output, string what)
     {
+        if (Replay.DiskReplayOutput.Forget(output))
+            return; // on the disk: emptied, still running
         Obs.obs_output_force_stop(output);
         WaitInactive(output, 1000);
         if (!Obs.obs_output_start(output))

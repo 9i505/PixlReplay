@@ -15,6 +15,7 @@
   "tray.deleteLastShot": "Eliminar la última captura",
   "tray.settings": "Configuración",
   "tray.exit": "Salir",
+  "toast.saving": "Guardando clip…",
   "toast.saved": "Clip guardado",
   "toast.byVoice": "por voz",
   "toast.shot": "Captura guardada",

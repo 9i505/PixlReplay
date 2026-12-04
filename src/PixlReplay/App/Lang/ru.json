@@ -15,6 +15,7 @@
   "tray.deleteLastShot": "Удалить последний скриншот",
   "tray.settings": "Настройки",
   "tray.exit": "Выход",
+  "toast.saving": "Сохраняю клип…",
   "toast.saved": "Клип сохранён",
   "toast.byVoice": "голосом",
   "toast.shot": "Скриншот сохранён",

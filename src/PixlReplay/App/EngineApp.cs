@@ -732,6 +732,8 @@ public sealed class EngineApp : ApplicationContext
         _saveRequested = DateTime.UtcNow;
         if (request != SaveWatch.Request.Started)
             ObsLog.Info($"save not started: {request} (active={_pipeline.BufferActive})");
+        else
+            AnnounceSave();
         if (_saveWatch.Requested(request, DateTime.UtcNow, _pipeline.BufferBytes, offReason) is { } reason)
             NotSaved(reason);
     }
@@ -750,9 +752,37 @@ public sealed class EngineApp : ApplicationContext
             timer.Start();
         });
 
+    /// <summary>
+    /// The save was taken: the chime, the tray's flash and "Saving clip" now, the moment the key is pressed or the phrase
+    /// said (a long clip takes seconds to write; the moment it holds is already fixed). The card says "Clip saved" when
+    /// the file is written, or why not.
+    /// </summary>
+    void AnnounceSave()
+    {
+        _announced = true;
+        _tray.FlashSaved();
+        if (_settings.General.SoundOnSave)
+            PlayChime();
+        if (_settings.General.ToastOnSave)
+            _toast.Show(Text.Get("toast.saving"), SaveDetail(_pendingApp ?? ClipOrganizer.AppFolderName(null, null, null)), Text.IsRightToLeft);
+    }
+
+    /// <summary>The line under the card's title: the app, the length, the screens, and "by voice".</summary>
+    string SaveDetail(string app)
+    {
+        int screens = _pipeline?.ExtraScreens.Count ?? 0;
+        return $"{app} • {Text.Duration(_pendingSeconds)}"
+               + (screens > 0 ? " • " + Text.Count("count.screens", screens + 1) : "")
+               + (_pendingByVoice ? " • " + Text.Get("toast.byVoice") : "");
+    }
+
+    /// <summary>The chime and "Saving clip" were given for the save being written.</summary>
+    bool _announced;
+
     /// <summary>A save that did not happen, said with the reason (no sound: only a saved clip chimes).</summary>
     void NotSaved(string reason)
     {
+        _announced = false;
         _clipsNotSaved++;
         ObsLog.Warn($"clip not saved: {reason}");
         Warn(NotSavedToast(reason));
@@ -881,15 +911,21 @@ public sealed class EngineApp : ApplicationContext
         ObsLog.Info($"clip saved{(_pendingByVoice ? " by voice" : "")} in {(DateTime.UtcNow - _saveRequested).TotalSeconds:F1} s " +
                     $"({bytes / (1024 * 1024)} MB): {final}");
 
-        _tray.FlashSaved();
-        if (_settings.General.SoundOnSave)
-            PlayChime();
-        int screens = _pipeline?.ExtraScreens.Count ?? 0;
+        bool announced = _announced;
+        _announced = false;
+        if (!announced)
+        {
+            _tray.FlashSaved();
+            if (_settings.General.SoundOnSave)
+                PlayChime();
+        }
         if (_settings.General.ToastOnSave)
-            _toast.Show(Text.Get("toast.saved"),
-                $"{app} • {Text.Duration(_pendingSeconds)}"
-                + (screens > 0 ? " • " + Text.Count("count.screens", screens + 1) : "")
-                + (_pendingByVoice ? " • " + Text.Get("toast.byVoice") : ""), Text.IsRightToLeft);
+        {
+            if (announced)
+                _toast.Change(Text.Get("toast.saved"), SaveDetail(app), Text.IsRightToLeft);
+            else
+                _toast.Show(Text.Get("toast.saved"), SaveDetail(app), Text.IsRightToLeft);
+        }
         RefreshTray();
         EnforceFolderLimit();
         if (_saveWatch.ShouldWarnLowDisk(free, DateTime.UtcNow))

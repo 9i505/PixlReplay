@@ -39,6 +39,19 @@ public static unsafe class DiskReplayOutput
         return true;
     }
 
+    /// <summary>
+    /// "Start fresh after each save" for <paramref name="output"/>: its ring forgets what it holds, and the output and its
+    /// encoder run on (stopping and starting them again is what made the game stutter after a save). False when it is
+    /// not one of these (a replay in RAM is stopped and started instead).
+    /// </summary>
+    public static bool Forget(IntPtr output)
+    {
+        if (!Outputs.TryGetValue(output, out var state) || state.RingOwner?.Ring is not { } ring)
+            return false;
+        ring.Clear();
+        return true;
+    }
+
     /// <summary>A ring could not be written: the pipeline goes back to RAM.</summary>
     public static event Action? Failed;
 
@@ -248,7 +261,8 @@ public static unsafe class DiskReplayOutput
             {
                 try
                 {
-                    SaveNow(state);
+                    // In the background: the game, the encoder and the ring's own writes come first on the CPU and the drive.
+                    Background.Run(() => SaveNow(state));
                 }
                 catch (Exception e)
                 {

@@ -101,6 +101,26 @@ public sealed class VoiceSegmenter
         return found;
     }
 
+    /// <summary>
+    /// Listening: the starts still being taken that could already hold the whole phrase (<paramref name="minChunks"/>
+    /// long or more), every <paramref name="every"/> chunks: checked as they grow, a phrase saves as soon as it is said
+    /// instead of after the ~0.8 s pause that ends it.
+    /// </summary>
+    public List<float[]> Growing(int minChunks, int every)
+    {
+        var found = new List<float[]>();
+        if (_enrolling)
+            return found;
+        foreach (var (chunks, length) in _starts)
+            if (length >= minChunks && (length - minChunks) % every == 0)
+                found.Add(Join(chunks));
+        return found;
+    }
+
+    /// <summary>The chunks a phrase whose shortest sample is <paramref name="phraseSeconds"/> fills when said a little faster.</summary>
+    public static int EarlyFor(double phraseSeconds) =>
+        Math.Clamp((int)Math.Floor(phraseSeconds * 0.8 * 16000 / Chunk), 10, MaxSpeechChunks);
+
     List<float[]> PushWhole(float[] copy, float probability)
     {
         var found = new List<float[]>();
